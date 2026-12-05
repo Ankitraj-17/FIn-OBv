@@ -271,8 +271,7 @@ export default function App() {
     }
     setForm({ date: getTodayISO(), amount: '', category: 'Food', description: '', payment_method: 'UPI', prompt_version: form.prompt_version });
     setAiSuggestion(null);
-    await fetchExpenses();
-    await fetchAutoInsights();
+    await Promise.all([fetchExpenses(), fetchAutoInsights()]);
   }
 
   async function handleSaveEdit(id) {
@@ -292,8 +291,7 @@ export default function App() {
     } else {
       setFeedback({ text: `Updated expense #${id}.`, isError: false });
     }
-    await fetchExpenses();
-    await fetchAutoInsights();
+    await Promise.all([fetchExpenses(), fetchAutoInsights()]);
   }
 
   async function handleDelete(id) {
@@ -308,8 +306,7 @@ export default function App() {
     } else {
       setFeedback({ text: `Deleted expense #${id}.`, isError: false });
     }
-    await fetchExpenses();
-    await fetchAutoInsights();
+    await Promise.all([fetchExpenses(), fetchAutoInsights()]);
   }
 
   async function handleGenerateInsights() {
@@ -423,7 +420,7 @@ export default function App() {
     return (
       <div className={darkMode ? 'dark' : ''}>
         <div className="min-h-screen bg-[#fafafa] text-[#111827] dark:bg-slate-950 dark:text-slate-100">
-          <header className="sticky top-0 z-50 bg-[#fafafae6] dark:bg-slate-950/90 backdrop-blur-lg border-b border-[#f0f0f0] dark:border-slate-800">
+          <header className="sticky top-0 z-50 bg-[#fafafaf5] dark:bg-slate-950/95 border-b border-[#f0f0f0] dark:border-slate-800">
             <div className="max-w-[1240px] mx-auto px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg bg-[#111111] grid grid-cols-2 gap-1 p-1.5">

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -149,8 +150,18 @@ def load_expenses_df() -> pd.DataFrame:
 
 def save_expenses_df(df: pd.DataFrame) -> tuple[bool, str | None]:
     df[COLUMNS].to_csv(DATA_CSV, index=False)
-    _sync_to_excel_workbook(df)
-    return _sync_df_to_google_sheets(df)
+    df_copy = df[COLUMNS].copy()
+
+    def _background_sync() -> None:
+        _sync_to_excel_workbook(df_copy)
+        _sync_df_to_google_sheets(df_copy)
+
+    threading.Thread(target=_background_sync, daemon=True).start()
+    configured = bool(
+        os.environ.get("GOOGLE_APPS_SCRIPT_URL", "").strip()
+        or (os.environ.get("GOOGLE_SHEETS_CREDENTIALS_FILE", "").strip() and os.environ.get("GOOGLE_SPREADSHEET_ID", "").strip())
+    )
+    return configured, None
 
 
 def is_duplicate_expense(
