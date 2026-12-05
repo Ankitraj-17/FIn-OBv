@@ -106,6 +106,11 @@ app.include_router(reports_router)
 app.include_router(settings_router)
 
 
+@app.get("/")
+def root() -> dict[str, str]:
+    return {"status": "ok", "service": "FinObv API", "health": "/api/health"}
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
