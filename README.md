@@ -6,7 +6,7 @@ A full-stack personal finance management and expense analysis platform powered b
 
 | Component | Platform | URL |
 | --- | --- | --- |
-| **Web App (Frontend)** | Vercel | https://relife-organiser.vercel.app |
+| **Web App (Frontend)** | Vercel | https://finai-organiser.vercel.app |
 | **REST API (Backend)** | Render | https://ai-finance-assistant-api-0lrp.onrender.com |
 | **API Health Check** | Render | https://ai-finance-assistant-api-0lrp.onrender.com/api/health |
 
