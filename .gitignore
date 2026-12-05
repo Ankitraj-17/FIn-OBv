@@ -1,0 +1,26 @@
+# Environment & Secrets
+.env
+.env.local
+credentials/
+*.json.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Generated Runtime Outputs
+reports/*.pdf
+data/Personal_Finance_Tracker.xlsx
+data/generated_monthly_report.csv
+data/generated_monthly_report.md
+data/generated_reports_log.json
+
+# macOS
+.DS_Store

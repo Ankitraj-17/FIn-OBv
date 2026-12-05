@@ -1,0 +1,550 @@
+{
+  "name": "Case Study 2 - 01 Daily Expense Recorder, AI Classifier & Human Review",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Case Study 2: Daily Expense Recorder & AI Classifier\n1. **Input**: Accepts `date`, `amount`, `category`, `description`, `payment_method` via Form or Webhook.\n2. **Validation & Responsible AI**: Validates missing/invalid amounts, generates `tx_hash` for duplicate checks, and redacts PII (cards, phones, UPI IDs, emails) before LLM calls.\n3. **AI Classification**: Detects incorrect categories and generates observations.\n4. **Human-in-the-Loop**: `User Review & Approval` Wait Form lets the user review AI observations before accepting and writing to Google Sheets.",
+        "height": 220,
+        "width": 520,
+        "color": 4
+      },
+      "id": "note-overview-01",
+      "name": "Workflow Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Daily Expense Entry (AI Finance Assistant)",
+        "formDescription": "Log a daily expense. AI will verify the category, check for duplicates, and present observations for your review before saving.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "date",
+              "fieldType": "date",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "amount",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "category",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  { "option": "Food" },
+                  { "option": "Travel" },
+                  { "option": "Shopping" },
+                  { "option": "Utilities" },
+                  { "option": "Entertainment" },
+                  { "option": "Healthcare" },
+                  { "option": "Education" },
+                  { "option": "Other" }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "description",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "payment_method",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  { "option": "UPI" },
+                  { "option": "Credit Card" },
+                  { "option": "Debit Card" },
+                  { "option": "Cash" },
+                  { "option": "Net Banking" }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "form-trigger-01",
+      "name": "Expense Entry Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        220
+      ],
+      "webhookId": "expense-entry-form"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "expense-ingest",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-trigger-01",
+      "name": "Expense API Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        420
+      ],
+      "webhookId": "expense-ingest-api"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.body ?? $input.first().json;\n\nconst date = String(raw.date || '').trim();\nconst amountRaw = raw.amount;\nconst amount = (amountRaw === null || amountRaw === undefined || amountRaw === '') ? NaN : Number(amountRaw);\nconst userCategory = String(raw.category || 'Other').trim();\nconst description = String(raw.description || '').trim();\nconst paymentMethod = String(raw.payment_method || 'Unknown').trim();\n\nconst errors = [];\nif (!date || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {\n  errors.push('Invalid or missing date (expected YYYY-MM-DD)');\n}\nif (Number.isNaN(amount) || !Number.isFinite(amount) || amount <= 0) {\n  errors.push('Missing or invalid amount (must be > 0)');\n}\nif (!description) {\n  errors.push('Missing description');\n}\n\n// Responsible AI: Redact PII before sending description to any LLM\nlet sanitizedDescription = description\n  .replace(/\\b\\d{12,19}\\b/g, '[CARD_REDACTED]')\n  .replace(/\\b(?:\\+?91[-\\s]?)?[6-9]\\d{9}\\b/g, '[PHONE_REDACTED]')\n  .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g, '[EMAIL_REDACTED]')\n  .replace(/[a-zA-Z0-9._-]+@[a-zA-Z]+/g, '[UPI_REDACTED]');\n\nconst piiDetected = sanitizedDescription !== description;\n\n// Deterministic transaction hash for duplicate detection\nconst normDesc = description.toLowerCase().replace(/\\s+/g, ' ');\nconst txHash = `${date}|${Number.isNaN(amount) ? 'NaN' : amount.toFixed(2)}|${normDesc}|${paymentMethod.toLowerCase()}`;\n\nreturn [{\n  json: {\n    is_valid: errors.length === 0,\n    validation_errors: errors,\n    date,\n    amount: Number.isNaN(amount) ? null : Number(amount.toFixed(2)),\n    user_category: userCategory,\n    description,\n    sanitized_description: sanitizedDescription,\n    pii_detected: piiDetected,\n    payment_method: paymentMethod,\n    tx_hash: txHash\n  }\n}];"
+      },
+      "id": "code-validate-01",
+      "name": "Validate & Sanitize Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-valid-amount",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-valid-01",
+      "name": "Check Valid Input",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "err-status",
+              "name": "status",
+              "value": "REJECTED_VALIDATION",
+              "type": "string"
+            },
+            {
+              "id": "err-msg",
+              "name": "message",
+              "value": "={{ 'Validation failed: ' + $json.validation_errors.join('; ') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-validation-err-01",
+      "name": "Return Validation Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        920,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Expenses"
+        },
+        "options": {}
+      },
+      "id": "sheets-read-01",
+      "name": "Read Existing Expenses",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        920,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const current = $('Validate & Sanitize Input').first().json;\nconst existingRows = $input.all().map(item => item.json);\n\nconst isDuplicate = existingRows.some(row => {\n  if (row.tx_hash && row.tx_hash === current.tx_hash) return true;\n  const rowDate = String(row.date || '').trim();\n  const rowAmt = Number(row.amount || 0).toFixed(2);\n  const rowDesc = String(row.description || '').trim().toLowerCase().replace(/\\s+/g, ' ');\n  const rowPay = String(row.payment_method || '').trim().toLowerCase();\n  const fallbackHash = `${rowDate}|${rowAmt}|${rowDesc}|${rowPay}`;\n  return fallbackHash === current.tx_hash;\n});\n\nreturn [{\n  json: {\n    ...current,\n    is_duplicate: isDuplicate\n  }\n}];"
+      },
+      "id": "code-dup-check-01",
+      "name": "Check Duplicate Transaction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-not-dup",
+              "leftValue": "={{ $json.is_duplicate }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-not-dup-01",
+      "name": "Is Not Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "dup-status",
+              "name": "status",
+              "value": "FLAGGED_DUPLICATE",
+              "type": "string"
+            },
+            {
+              "id": "dup-msg",
+              "name": "message",
+              "value": "={{ 'Duplicate transaction detected for ' + $json.date + ' (' + $json.amount + ' - ' + $json.description + '). Skipped insertion.' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-dup-flag-01",
+      "name": "Flag Duplicate Expense",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1600,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-2.0-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ 'You are a strict Personal Finance Expense Classifier. Classify the transaction into exactly one of: [Food, Travel, Shopping, Utilities, Entertainment, Healthcare, Education, Other]. Compare your classification against user_category. Respond ONLY with valid JSON matching: {\"suggested_category\": string, \"category_mismatch\": boolean, \"confidence\": number, \"observation\": string, \"potential_saving_tip\": string}.\\n\\nTransaction: date=' + $json.date + ', amount=' + $json.amount + ', user_category=' + $json.user_category + ', description=\"' + $json.sanitized_description + '\", payment_method=' + $json.payment_method }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "gemini-classify-01",
+      "name": "AI Classify & Audit Expense",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tx = $('Check Duplicate Transaction').first().json;\nconst aiRaw = $input.first().json;\nconst content = aiRaw.content?.parts?.[0]?.text ?? aiRaw.message?.content ?? aiRaw.text ?? JSON.stringify(aiRaw);\n\nconst allowedCategories = ['Food', 'Travel', 'Shopping', 'Utilities', 'Entertainment', 'Healthcare', 'Education', 'Other'];\nlet parsed = {};\ntry {\n  const cleaned = String(content).replace(/```json|```/g, '').trim();\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  parsed = {\n    suggested_category: tx.user_category,\n    category_mismatch: false,\n    confidence: 0.5,\n    observation: 'Fallback: AI response could not be parsed cleanly.',\n    potential_saving_tip: 'Review manually.'\n  };\n}\n\nconst suggestedCategory = allowedCategories.includes(parsed.suggested_category)\n  ? parsed.suggested_category\n  : 'Other';\nconst categoryMismatch = suggestedCategory.toLowerCase() !== tx.user_category.toLowerCase();\n\nreturn [{\n  json: {\n    ...tx,\n    suggested_category: suggestedCategory,\n    category_mismatch: categoryMismatch,\n    confidence: Number(parsed.confidence ?? 0.85),\n    ai_observation: String(parsed.observation || ''),\n    ai_saving_tip: String(parsed.potential_saving_tip || '')\n  }\n}];"
+      },
+      "id": "code-parse-ai-01",
+      "name": "Parse & Verify AI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "Review AI Expense Classification",
+        "formDescription": "={{ 'Expense: ' + $json.description + ' (₹' + $json.amount + ' on ' + $json.date + ')\\nUser Category: ' + $json.user_category + '\\nAI Suggested Category: ' + $json.suggested_category + ($json.category_mismatch ? ' [MISMATCH DETECTED]' : '') + '\\nAI Observation: ' + $json.ai_observation + '\\nSaving Tip: ' + $json.ai_saving_tip }}",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "review_decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  { "option": "Accept AI Category & Observation" },
+                  { "option": "Keep Original Category & Accept Observation" },
+                  { "option": "Reject / Discard" }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "reviewer_notes",
+              "fieldType": "text",
+              "requiredField": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "wait-review-01",
+      "name": "User Review & Approval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2080,
+        160
+      ],
+      "webhookId": "expense-human-review"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-approved",
+              "leftValue": "={{ $json.review_decision }}",
+              "rightValue": "Reject / Discard",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-approved-01",
+      "name": "Is Approved by User?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2320,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base = $('Parse & Verify AI Output').first().json;\nconst review = $input.first().json;\nconst useAi = review.review_decision === 'Accept AI Category & Observation';\nconst finalCategory = useAi ? base.suggested_category : base.user_category;\n\nreturn [{\n  json: {\n    date: base.date,\n    amount: base.amount,\n    category: finalCategory,\n    original_category: base.user_category,\n    category_updated: finalCategory !== base.user_category,\n    description: base.sanitized_description,\n    payment_method: base.payment_method,\n    ai_observation: base.ai_observation,\n    ai_saving_tip: base.ai_saving_tip,\n    review_status: 'APPROVED',\n    reviewer_notes: review.reviewer_notes || '',\n    pii_redacted: base.pii_detected,\n    tx_hash: base.tx_hash,\n    recorded_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "code-finalize-01",
+      "name": "Prepare Approved Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2560,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Expenses"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "sheets-append-01",
+      "name": "Append Approved Expense",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2800,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rej-status",
+              "name": "status",
+              "value": "DISCARDED_BY_USER",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-rejected-01",
+      "name": "Record Rejected Review",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2560,
+        280
+      ]
+    }
+  ],
+  "connections": {
+    "Expense Entry Form": {
+      "main": [
+        [
+          { "node": "Validate & Sanitize Input", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Expense API Webhook": {
+      "main": [
+        [
+          { "node": "Validate & Sanitize Input", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Validate & Sanitize Input": {
+      "main": [
+        [
+          { "node": "Check Valid Input", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Check Valid Input": {
+      "main": [
+        [
+          { "node": "Read Existing Expenses", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Return Validation Error", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Read Existing Expenses": {
+      "main": [
+        [
+          { "node": "Check Duplicate Transaction", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Check Duplicate Transaction": {
+      "main": [
+        [
+          { "node": "Is Not Duplicate?", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Is Not Duplicate?": {
+      "main": [
+        [
+          { "node": "AI Classify & Audit Expense", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Flag Duplicate Expense", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "AI Classify & Audit Expense": {
+      "main": [
+        [
+          { "node": "Parse & Verify AI Output", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Parse & Verify AI Output": {
+      "main": [
+        [
+          { "node": "User Review & Approval", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "User Review & Approval": {
+      "main": [
+        [
+          { "node": "Is Approved by User?", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Is Approved by User?": {
+      "main": [
+        [
+          { "node": "Prepare Approved Record", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Record Rejected Review", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Prepare Approved Record": {
+      "main": [
+        [
+          { "node": "Append Approved Expense", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

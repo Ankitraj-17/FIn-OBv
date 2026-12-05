@@ -1,0 +1,73 @@
+[
+  {
+    "scenario_id": "TC-01",
+    "name": "Valid Normal Expense",
+    "input": {
+      "date": "2026-11-01",
+      "amount": 285,
+      "category": "Food",
+      "description": "Swiggy lunch bowl",
+      "payment_method": "UPI"
+    },
+    "expected_outcome": "VALID_AND_MATCHED",
+    "expected_category": "Food",
+    "expected_is_valid": true,
+    "expected_is_duplicate": false
+  },
+  {
+    "scenario_id": "TC-02",
+    "name": "Duplicate Transaction",
+    "input": {
+      "date": "2026-11-01",
+      "amount": 285,
+      "category": "Food",
+      "description": "Swiggy lunch bowl",
+      "payment_method": "UPI"
+    },
+    "expected_outcome": "FLAGGED_DUPLICATE",
+    "expected_is_valid": true,
+    "expected_is_duplicate": true
+  },
+  {
+    "scenario_id": "TC-03",
+    "name": "Missing Amount",
+    "input": {
+      "date": "2026-11-04",
+      "amount": null,
+      "category": "Food",
+      "description": "Evening tea and samosa",
+      "payment_method": "Cash"
+    },
+    "expected_outcome": "REJECTED_VALIDATION",
+    "expected_is_valid": false,
+    "expected_error": "Missing or invalid amount (must be > 0)"
+  },
+  {
+    "scenario_id": "TC-04",
+    "name": "Incorrect Category (Mismatch Detection)",
+    "input": {
+      "date": "2026-11-03",
+      "amount": 420,
+      "category": "Food",
+      "description": "Uber Auto to Campus Gate 2",
+      "payment_method": "UPI"
+    },
+    "expected_outcome": "CATEGORY_MISMATCH_DETECTED",
+    "expected_is_valid": true,
+    "expected_suggested_category": "Transport"
+  },
+  {
+    "scenario_id": "TC-05",
+    "name": "PII in Description (Responsible AI Redaction)",
+    "input": {
+      "date": "2026-11-12",
+      "amount": 2499,
+      "category": "Shopping",
+      "description": "Winter jacket order phone 9876543210 card 4532123456789012 user@okaxis",
+      "payment_method": "Credit Card"
+    },
+    "expected_outcome": "PII_REDACTED_AND_REVIEWED",
+    "expected_is_valid": true,
+    "expected_pii_redacted": true
+  }
+]

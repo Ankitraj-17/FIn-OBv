@@ -1,0 +1,5 @@
+id,date,amount,category,description,payment_method
+1,2026-12-03,12000.0,Transport,uber,UPI
+2,2026-12-04,333333.0,Shopping,watch,UPI
+3,2026-12-04,12222.0,Food,"I gone to the college canteen for the food, but I didn't get the food, so I go to Uber to for my home",UPI
+4,2026-12-04,12345.0,Transport,"I go onto college canteen for the food, but I didn't get the food, so I gone to home with the Uber",UPI

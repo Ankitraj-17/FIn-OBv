@@ -1,0 +1,4 @@
+Classify this expense into a category (Food, Transport, Shopping, Education, Entertainment, Healthcare, Bills, Housing, or Others) and return JSON with suggested_category, confidence, and reason.
+
+Transaction:
+{transaction_text}

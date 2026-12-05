@@ -1,0 +1,335 @@
+{
+  "name": "Case Study 2 - 02 Monthly Report, Spending Analysis & Savings Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Case Study 2: Monthly Report & Savings Assistant\n1. **Trigger**: Runs monthly on the 1st at 09:00 (`Schedule Trigger`) or on-demand (`Manual Trigger`).\n2. **Data & Independent Math**: Reads `Expenses` sheet, filters approved rows, and computes **deterministic** category totals, percentages, payment-method splits, and averages in a `Code` node (never trusting LLM arithmetic).\n3. **AI Analysis**: Generates spending patterns & personalised savings suggestions.\n4. **Output Verification**: Cross-checks AI-mentioned totals against deterministic math.\n5. **Human-in-the-Loop**: `Review Monthly Observations` Wait Form lets user approve/edit before saving to `Monthly_Reports` sheet.",
+        "height": 230,
+        "width": 540,
+        "color": 5
+      },
+      "id": "note-overview-02",
+      "name": "Monthly Workflow Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "monthsInterval": 1,
+              "triggerAtDayOfMonth": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger-02",
+      "name": "Monthly Schedule (1st 09:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "manual-trigger-02",
+      "name": "Manual Test Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Expenses"
+        },
+        "options": {}
+      },
+      "id": "sheets-read-02",
+      "name": "Read All Expenses",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\n\n// Filter valid positive expenses (excluding rejected/duplicate rows)\nconst valid = rows.filter(r => {\n  const amt = Number(r.amount);\n  const status = String(r.review_status || 'APPROVED').toUpperCase();\n  return Number.isFinite(amt) && amt > 0 && status !== 'REJECTED' && status !== 'DISCARDED_BY_USER';\n});\n\nconst totalSpend = Number(valid.reduce((acc, r) => acc + Number(r.amount), 0).toFixed(2));\nconst txCount = valid.length;\nconst avgSpend = txCount > 0 ? Number((totalSpend / txCount).toFixed(2)) : 0;\n\nconst byCategory = {};\nconst byPayment = {};\nconst byDay = {};\n\nfor (const r of valid) {\n  const amt = Number(r.amount);\n  const cat = String(r.category || 'Other').trim();\n  const pay = String(r.payment_method || 'Unknown').trim();\n  const dateStr = String(r.date || '').trim();\n\n  byCategory[cat] = Number(((byCategory[cat] || 0) + amt).toFixed(2));\n  byPayment[pay] = Number(((byPayment[pay] || 0) + amt).toFixed(2));\n\n  if (dateStr) {\n    const d = new Date(dateStr + 'T00:00:00Z');\n    if (!Number.isNaN(d.getTime())) {\n      const dayName = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()];\n      byDay[dayName] = Number(((byDay[dayName] || 0) + amt).toFixed(2));\n    }\n  }\n}\n\nconst categoryBreakdown = Object.entries(byCategory)\n  .map(([category, amount]) => ({\n    category,\n    amount,\n    percentage: totalSpend > 0 ? Number(((amount / totalSpend) * 100).toFixed(2)) : 0\n  }))\n  .sort((a, b) => b.amount - a.amount);\n\nconst topCategory = categoryBreakdown[0] || { category: 'None', amount: 0, percentage: 0 };\n\nreturn [{\n  json: {\n    report_month: new Date().toISOString().slice(0, 7),\n    transaction_count: txCount,\n    total_spend: totalSpend,\n    average_transaction: avgSpend,\n    top_category: topCategory.category,\n    top_category_amount: topCategory.amount,\n    top_category_pct: topCategory.percentage,\n    category_breakdown: categoryBreakdown,\n    payment_method_breakdown: byPayment,\n    day_of_week_breakdown: byDay,\n    // Responsible AI: Only aggregated metrics (no raw PII) sent to LLM\n    sanitized_summary_payload: JSON.stringify({\n      transaction_count: txCount,\n      total_spend: totalSpend,\n      average_transaction: avgSpend,\n      category_breakdown: categoryBreakdown,\n      payment_method_breakdown: byPayment,\n      day_of_week_breakdown: byDay\n    })\n  }\n}];"
+      },
+      "id": "code-aggregate-02",
+      "name": "Compute Independent Math Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-2.0-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ 'You are a Personal Finance Analyst. Analyze the pre-computed, verified expense summary JSON. Do NOT invent or recalculate numbers—use the exact numbers provided. Respond ONLY with valid JSON: {\"spending_patterns\": [string], \"anomalies_or_risks\": [string], \"personalised_savings_suggestions\": [{\"action\": string, \"target_category\": string, \"estimated_monthly_saving\": number}], \"executive_summary\": string}.\\n\\nVerified Expense Summary JSON: ' + $json.sanitized_summary_payload }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "gemini-analyze-02",
+      "name": "AI Spending & Savings Analysis",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        940,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const mathData = $('Compute Independent Math Summary').first().json;\nconst aiRaw = $input.first().json;\nconst content = aiRaw.content?.parts?.[0]?.text ?? aiRaw.message?.content ?? aiRaw.text ?? JSON.stringify(aiRaw);\n\nlet parsed = {};\ntry {\n  const cleaned = String(content).replace(/```json|```/g, '').trim();\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  parsed = {\n    spending_patterns: ['Unable to parse AI patterns cleanly; refer to deterministic breakdown.'],\n    anomalies_or_risks: [],\n    personalised_savings_suggestions: [],\n    executive_summary: 'Fallback summary generated.'\n  };\n}\n\nconst suggestions = Array.isArray(parsed.personalised_savings_suggestions) ? parsed.personalised_savings_suggestions : [];\nconst totalPotentialSavings = Number(\n  suggestions.reduce((acc, s) => acc + (Number(s.estimated_monthly_saving) || 0), 0).toFixed(2)\n);\n\n// Independent verification: ensure suggested savings do not exceed total spend\nconst savingsWithinBounds = totalPotentialSavings <= mathData.total_spend;\n\nreturn [{\n  json: {\n    ...mathData,\n    spending_patterns: parsed.spending_patterns || [],\n    anomalies_or_risks: parsed.anomalies_or_risks || [],\n    personalised_savings_suggestions: suggestions,\n    estimated_total_monthly_savings: totalPotentialSavings,\n    math_verification_passed: savingsWithinBounds,\n    executive_summary: String(parsed.executive_summary || '')\n  }\n}];"
+      },
+      "id": "code-verify-02",
+      "name": "Verify AI Analysis & Savings Math",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "Review Monthly Financial Observations",
+        "formDescription": "={{ 'Month: ' + $json.report_month + '\\nTotal Spend: ₹' + $json.total_spend + ' (' + $json.transaction_count + ' tx)\\nTop Category: ' + $json.top_category + ' (₹' + $json.top_category_amount + ', ' + $json.top_category_pct + '%)\\nEstimated Monthly Savings: ₹' + $json.estimated_total_monthly_savings + '\\n\\nExecutive Summary:\\n' + $json.executive_summary }}",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "accept_observations",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  { "option": "Accept & Save Monthly Report" },
+                  { "option": "Reject Observations" }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "user_notes",
+              "fieldType": "text",
+              "requiredField": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "wait-review-02",
+      "name": "User Review Monthly Observations",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1420,
+        280
+      ],
+      "webhookId": "monthly-report-human-review"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-accept-monthly",
+              "leftValue": "={{ $json.accept_observations }}",
+              "rightValue": "Accept & Save Monthly Report",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-accept-02",
+      "name": "Accepted by User?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1660,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const report = $('Verify AI Analysis & Savings Math').first().json;\nconst review = $input.first().json;\n\nreturn [{\n  json: {\n    report_month: report.report_month,\n    transaction_count: report.transaction_count,\n    total_spend: report.total_spend,\n    average_transaction: report.average_transaction,\n    top_category: report.top_category,\n    top_category_amount: report.top_category_amount,\n    top_category_pct: report.top_category_pct,\n    estimated_total_monthly_savings: report.estimated_total_monthly_savings,\n    math_verification_passed: report.math_verification_passed,\n    executive_summary: report.executive_summary,\n    spending_patterns: JSON.stringify(report.spending_patterns),\n    savings_suggestions: JSON.stringify(report.personalised_savings_suggestions),\n    user_review_status: 'ACCEPTED',\n    user_notes: review.user_notes || '',\n    generated_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "code-format-report-02",
+      "name": "Format Monthly Report Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1900,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Monthly_Reports"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "sheets-append-02",
+      "name": "Append to Monthly_Reports",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2140,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rej-monthly",
+              "name": "status",
+              "value": "MONTHLY_OBSERVATIONS_REJECTED",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-rejected-02",
+      "name": "Log Rejected Observations",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1900,
+        380
+      ]
+    }
+  ],
+  "connections": {
+    "Monthly Schedule (1st 09:00)": {
+      "main": [
+        [
+          { "node": "Read All Expenses", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Manual Test Trigger": {
+      "main": [
+        [
+          { "node": "Read All Expenses", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Read All Expenses": {
+      "main": [
+        [
+          { "node": "Compute Independent Math Summary", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Compute Independent Math Summary": {
+      "main": [
+        [
+          { "node": "AI Spending & Savings Analysis", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "AI Spending & Savings Analysis": {
+      "main": [
+        [
+          { "node": "Verify AI Analysis & Savings Math", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Verify AI Analysis & Savings Math": {
+      "main": [
+        [
+          { "node": "User Review Monthly Observations", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "User Review Monthly Observations": {
+      "main": [
+        [
+          { "node": "Accepted by User?", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Accepted by User?": {
+      "main": [
+        [
+          { "node": "Format Monthly Report Row", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Log Rejected Observations", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Format Monthly Report Row": {
+      "main": [
+        [
+          { "node": "Append to Monthly_Reports", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

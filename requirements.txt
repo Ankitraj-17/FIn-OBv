@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pandas
+fpdf2
+gspread
+google-auth
+python-dotenv
+certifi
+openpyxl
