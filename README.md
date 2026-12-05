@@ -2,6 +2,10 @@
 
 A full-stack personal finance and expense analysis web application built with **React.js (Vite + Tailwind CSS + Recharts)**, **Python (FastAPI + Pandas + fpdf2)**, **Google Gemini API**, and **Google Sheets** (with automatic local CSV spreadsheet fallback).
 
+## Live Deployment
+- **Frontend (Vercel)**: https://relife-organiser.vercel.app ([Direct Deployment](https://frontend-hru90sbnj-ankitra4007-8100s-projects.vercel.app))
+- **Backend API (Render)**: https://ai-finance-assistant-api-0lrp.onrender.com (Health check: [`/api/health`](https://ai-finance-assistant-api-0lrp.onrender.com/api/health))
+
 ---
 
 ## 1. Project Structure
